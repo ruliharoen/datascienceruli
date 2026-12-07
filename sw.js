@@ -1,4 +1,5 @@
-const CACHE_NAME = 'ds-pocket-v4';
+// Bump CACHE_NAME on every deployment that changes cached files.
+const CACHE_NAME = 'ds-pocket-v5';
 const ASSETS = [
   './',
   './index.html',
@@ -45,9 +46,22 @@ self.addEventListener('activate', (e) => {
   self.clients.claim();
 });
 
+// Network-first: a new deployment is picked up on the next load, while the
+// cache keeps the app usable offline. Same-origin and CDN files are both
+// cached after a successful fetch (Pyodide/Chart.js/KaTeX work offline once seen).
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   e.respondWith(
-    caches.match(e.request).then((res) => res || fetch(e.request).catch(() => caches.match('./index.html')))
+    fetch(e.request)
+      .then((res) => {
+        if (res && (res.ok || res.type === 'opaque')) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(e.request, copy)).catch(() => {});
+        }
+        return res;
+      })
+      .catch(() =>
+        caches.match(e.request).then((hit) => hit || (e.request.mode === 'navigate' ? caches.match('./index.html') : Response.error()))
+      )
   );
 });
